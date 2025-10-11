@@ -1,0 +1,9 @@
+*.swp
+go-clone
+
+bin/
+dist/
+.idea/
+.direnv/
+vendor
+.DS_Store
