@@ -59,11 +59,13 @@ func cloneSite(ctx context.Context, args []string) error {
 		} else {
 			name = parser.GetDomain(u)
 		}
-		projectPath := file.CreateProject(name)
+		projectPath, err := file.CreateProject(name)
+		if err != nil {
+		    return fmt.Errorf("%q: %w", projectPath, err)
+		}
 		if firstProject == "" {
 			firstProject = projectPath
 		}
-
 		if err := crawler.Crawl(ctx, u, projectPath, jar, ProxyString, UserAgent); err != nil {
 			return fmt.Errorf("%q: %w", u, err)
 		}
