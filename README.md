@@ -44,7 +44,20 @@ Notes
 - The mirrored site keeps relative links so you can browse offline.
 - Use the --serve flag to quickly preview the mirror via a local web server.
 
-## Modules
+## Usage Binary (check releases)
+
+```bash
+curl -L -o go-clone_0.1.0_darwin_arm64.tar.gz https://github.com/devsolux/go-clone/releases/download/v0.1.0/go-clone_0.1.0_darwin_arm64.tar.gz
+tar -xzf go-clone_0.1.0_darwin_arm64.tar.gz
+cd go-clone_0.1.0_darwin_arm64
+sudo mv go-clone /usr/local/bin/go-clone
+chmod +x /usr/local/bin/go-clone
+
+which go-clone
+go-clone --help
+```
+
+## Installed Modules
 
 ```bash
 
@@ -60,4 +73,8 @@ go get github.com/spf13/cobra@latest
 
 go mod tidy
 ```
+
+## License
+
+This project is licensed under the terms described in the [LICENSE](LICENSE) file.
 
