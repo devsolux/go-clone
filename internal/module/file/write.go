@@ -1,44 +1,55 @@
 package file
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
 
-func CreateProject(projectName string) (string, error) {
-	if projectName == "" {
-		return "", fmt.Errorf("project name is empty")
+func CreateProject(name string) (*os.Root, error) {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+		return nil, fmt.Errorf("invalid project name %q", name)
 	}
-
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", fmt.Errorf("get working directory: %w", err)
+		return nil, err
 	}
-
-	projectPath := filepath.Join(cwd, projectName)
-
-	if err := os.MkdirAll(projectPath, 0o755); err != nil {
-		return "", fmt.Errorf("create project dir %q: %w", projectPath, err)
-	}
-
-	for _, sub := range []string{"css", "js", "imgs"} {
-		if err := os.MkdirAll(filepath.Join(projectPath, sub), 0o755); err != nil {
-			return "", fmt.Errorf("create %s dir: %w", sub, err)
-		}
-	}
-
-	indexPath := filepath.Join(projectPath, "index.html")
-	f, err := os.OpenFile(indexPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	parent, err := os.OpenRoot(cwd)
 	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			// index.html already exists; keep it
-			return projectPath, nil
-		}
-		return "", fmt.Errorf("create index.html: %w", err)
+		return nil, err
 	}
-	_ = f.Close()
+	defer func() { _ = parent.Close() }()
 
-	return projectPath, nil
+	if err := parent.Mkdir(name, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("project path %q must be a directory", name)
+	}
+	return parent.OpenRoot(name)
+}
+
+// Write replaces a project file only after its full contents have been written.
+func Write(root *os.Root, name string, write func(io.Writer) error) error {
+	dir := filepath.Dir(name)
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	temp := filepath.Join(dir, ".go-clone-"+rand.Text())
+	f, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Remove(temp) }()
+	if err := errors.Join(write(f), f.Close()); err != nil {
+		return err
+	}
+	return root.Rename(temp, name)
 }

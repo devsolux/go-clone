@@ -1,80 +1,75 @@
 # go-clone
 
-[![Build Status](https://github.com/devsolux/go-clone/actions/workflows/go.yaml/badge.svg)](https://github.com/devsolux/go-clone/actions/workflows/go.yaml)
-[![License](https://img.shields.io/github/license/devsolux/go-clone)](/LICENSE)
 [![Release](https://img.shields.io/github/v/release/devsolux/go-clone.svg)](https://github.com/devsolux/go-clone/releases/latest)
+[![Release workflow](https://github.com/devsolux/go-clone/actions/workflows/go.yaml/badge.svg)](https://github.com/devsolux/go-clone/actions/workflows/go.yaml)
+[![License](https://img.shields.io/github/license/devsolux/go-clone)](LICENSE)
 
-> Clone a website — fast and simple!
+go-clone saves a web page and the stylesheets, scripts, and images referenced directly by its HTML. It writes `index.html` and the downloaded assets to a folder named after the site's hostname, with local links to those assets.
 
-go-clone downloads a website to a local folder, grabbing HTML, CSS, JS, images and other assets while preserving the
-original site’s relative link structure. Open any saved page in your browser and navigate the mirrored site just like
-the live version.
+## Install
 
-Download
+Download the archive for your operating system and architecture from [GitHub Releases](https://github.com/devsolux/go-clone/releases). Binaries are available for Linux, macOS, and Windows on AMD64 and ARM64. Extract the archive and place `go-clone` or `go-clone.exe` in a directory on your `PATH`.
 
-- Precompiled binaries for Windows, macOS and Linux are available on the releases page:
-  https://github.com/devsolux/go-clone/releases
+With Go 1.27.5 or later, you can also install from source.
 
-Install (with Go)
-
-- If you have the Go toolchain and modules enabled:
-
-```bash
+```sh
 go install github.com/devsolux/go-clone@latest
-go-clone <url> [options]
 ```
 
-Options
+## Usage
 
-- Common CLI options:
-
-```bash
-OPTIONS:
-  -C, --cookie strings        Pre-set these cookies
-  -h, --help                  Show help for go-clone
-  -o, --open                  Automatically open the saved site in the default browser
-  -p, --proxy_string string   Proxy connection string (supports http and socks5). See: https://pkg.go.dev/github.com/gocolly/colly#Collector.SetProxy
-  -s, --serve                 Serve the generated files using Echo
-  -P, --servePort int         Port to serve on (default: 5000)
-  -u, --user_agent string     Custom User-Agent header
+```sh
+go-clone https://example.com/
+go-clone https://example.com/ --serve --open
+go-clone https://example.com/ --serve --servePort 8080
 ```
 
-Notes
+The local preview listens on `127.0.0.1:5000` by default. Use `--open` to launch it in your browser and `Ctrl+C` to stop it. When cloning from a checkout of this repository, run the command from `mirrors/` to keep downloaded pages out of Git.
 
-- The mirrored site keeps relative links so you can browse offline.
-- Use the --serve flag to quickly preview the mirror via a local web server.
+| Option | Description |
+| --- | --- |
+| `-C`, `--cookie` | Pre-set request cookies in `name=value` form. |
+| `-o`, `--open` | Open the saved page or local preview in your default browser. |
+| `-p`, `--proxy_string` | Use an HTTP, HTTPS, or SOCKS5 proxy URL. |
+| `-s`, `--serve` | Start a local HTTP preview. |
+| `-P`, `--servePort` | Set the preview port. Use `0` to choose an available port. |
+| `-u`, `--user_agent` | Use a custom User-Agent header. |
+| `-h`, `--help` | Show command help. |
 
-## Usage Binary (check releases)
+Each URL captures one page. Links to other pages still point to the original site. Responsive image variants and assets loaded by CSS or JavaScript can still require a network connection.
 
-```bash
-curl -L -o go-clone_0.1.0_darwin_arm64.tar.gz https://github.com/devsolux/go-clone/releases/download/v0.1.0/go-clone_0.1.0_darwin_arm64.tar.gz
-tar -xzf go-clone_0.1.0_darwin_arm64.tar.gz
-cd go-clone_0.1.0_darwin_arm64
-sudo mv go-clone /usr/local/bin/go-clone
-chmod +x /usr/local/bin/go-clone
+## Verify a release
 
-which go-clone
-go-clone --help
+Download your archive, `checksums.txt`, and `checksums.txt.sigstore.json` into the same directory. Use Cosign to verify the checksum manifest and GNU `sha256sum` to check the archive.
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity 'https://github.com/devsolux/go-clone/.github/workflows/go.yaml@refs/heads/main' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  checksums.txt &&
+sha256sum --check --ignore-missing checksums.txt
 ```
 
-## Installed Modules
+## Development
 
-```bash
-
-go mod init github.com/devsolux/go-clone
-
-# Pinned versions
-go get github.com/PuerkitoBio/goquery@v1.10.3
-go get github.com/labstack/echo/v4@v4.13.4
-
-# Latest versions
-go get github.com/gocolly/colly/v2@latest
-go get github.com/spf13/cobra@latest
-
-go mod tidy
+```sh
+go build ./...
+go test -race ./...
+go vet ./...
 ```
+
+Install the pinned development tools with `make tools`, then run `make lint` and `make vulncheck`.
+
+## Publish a release
+
+Create and push a version tag for the commit you want to release. In GitHub, open **Actions → Release → Run workflow**, select `main`, and enter the tag. You can also dispatch the workflow with the GitHub CLI.
+
+```sh
+gh workflow run go.yaml --ref main -f tag=v1.2.3
+```
+
+GoReleaser builds the tagged source, signs the checksum manifest with Sigstore using GitHub Actions OIDC, and publishes the archives and verification files to GitHub Releases.
 
 ## License
 
-This project is licensed under the terms described in the [LICENSE](LICENSE) file.
-
+[MIT](LICENSE)

@@ -4,6 +4,7 @@
 # List of phony targets
 .PHONY: help verify lint vulncheck release show-all-modules updates-all updates-direct updates-json \
         tidy fmt vet test build run upgrade upgrade-patch upgrade-toolchain tools \
+        install-golangci install-govulncheck install-goreleaser \
         ensure-golangci ensure-govulncheck ensure-goreleaser ensure-jq \
         go-bin-dir go-tools-list go-tools-clear go-caches-clear go-nuke
 
@@ -23,7 +24,7 @@ vulncheck: ensure-govulncheck ## Vulnerability checking
 	@govulncheck ./...
 
 release: ensure-goreleaser ## Release a new version
-	@goreleaser --clean
+	@goreleaser release --clean
 
 show-all-modules: ## Show all modules (direct + indirect) with available updates
 	@go list -m -u all
@@ -55,7 +56,7 @@ build: ## Build the project
 run: ## Run the main package
 	@go run .
 
-upgrade: ## Update all direct deps to latest minor/patch and tidy
+upgrade: ## Update dependencies to latest minor/patch versions and tidy
 	@go get -u ./...
 	@go mod tidy
 
@@ -63,20 +64,20 @@ upgrade-patch: ## Patch-only updates and tidy
 	@go get -u=patch ./...
 	@go mod tidy
 
-upgrade-toolchain:
-	# Set the module’s language version (major.minor only)
-	@go mod edit -go=1.25
-	# Pin exact toolchain (requires Go 1.21+)
-	@go mod edit -toolchain=go1.25.2
-	# Normalize dependencies
+upgrade-toolchain: ## Update the Go version in go.mod
+	@go get go@latest
 	@go mod tidy
 
-tools: ## Install helper tools needed by some targets
-	@echo "Installing Go-based tools..."
-	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-	@go install golang.org/x/vuln/cmd/govulncheck@latest
-	@go install github.com/goreleaser/goreleaser/v2@latest
-	@echo "Note: jq is not a Go tool. Install via your package manager (e.g., brew install jq, apt-get install jq)."
+tools: install-golangci install-govulncheck install-goreleaser ## Install the pinned CI tools
+
+install-golangci:
+	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+
+install-govulncheck:
+	@go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+install-goreleaser:
+	@go install github.com/goreleaser/goreleaser/v2@v2.20.6
 
 # Tool checks (fail with a helpful message if missing)
 ensure-golangci:

@@ -1,9 +1,20 @@
-*.swp
-go-clone
+# Go binaries and release artifacts
+/go-clone
+/go-clone.exe
+/bin/
+/dist/
+/vendor/
 
-bin/
-dist/
+# Local test and coverage output
+*.test
+/coverage.out
+/coverage.html
+
+# Local website mirrors
+/mirrors/
+
+# Editor and OS files
 .idea/
 .direnv/
-vendor
+*.swp
 .DS_Store

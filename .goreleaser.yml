@@ -1,9 +1,5 @@
 version: 2
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - id: default
     env:
@@ -28,6 +24,16 @@ archives:
 
 checksum:
   name_template: "checksums.txt"
+
+signs:
+  - artifacts: checksum
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - "${artifact}"
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"

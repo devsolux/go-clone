@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 )
@@ -20,7 +21,7 @@ var (
 	rootCmd = &cobra.Command{
 		Use:   "go-clone <url>",
 		Short: "Clone a website — fast and simple!",
-		Long:  `go-clone downloads a website to a local folder, grabbing HTML, CSS, JS, images and other assets while preserving the original site’s relative link structure. Open any saved page in your browser and navigate the mirrored site just like the live version.`,
+		Long:  `go-clone saves a web page and the stylesheets, scripts, and images referenced directly by its HTML. Open the saved page in your browser or preview it with a local server.`,
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Print the usage if no args are passed
@@ -42,14 +43,14 @@ func Execute() {
 	// Persistent Flags
 	pf := rootCmd.PersistentFlags()
 	pf.BoolVarP(&Open, "open", "o", false, "Automatically open the saved site in the default browser")
-	pf.BoolVarP(&Serve, "serve", "s", false, "Serve the generated files using Echo")
-	pf.IntVarP(&ServePort, "servePort", "P", 5000, "Port to serve on (default: 5000)")
-	pf.StringVarP(&ProxyString, "proxy_string", "p", "", "Proxy connection string (supports http and socks5). See: https://pkg.go.dev/github.com/gocolly/colly#Collector.SetProxy")
+	pf.BoolVarP(&Serve, "serve", "s", false, "Preview the saved site on a local HTTP server")
+	pf.IntVarP(&ServePort, "servePort", "P", 5000, "Local preview port (0 selects an available port)")
+	pf.StringVarP(&ProxyString, "proxy_string", "p", "", "HTTP, HTTPS, or SOCKS5 proxy URL")
 	pf.StringVarP(&UserAgent, "user_agent", "u", "", "Custom User-Agent header")
 	rootCmd.Flags().StringSliceVarP(&Cookies, "cookie", "C", nil, "Pre-set these cookies")
 
 	// Provide a cancellable root context for all commands (Ctrl+C)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	// Execute the command

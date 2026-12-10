@@ -3,110 +3,137 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
-	"os/exec"
-
 	"github.com/devsolux/go-clone/internal/module/crawler"
 	"github.com/devsolux/go-clone/internal/module/file"
-	"github.com/devsolux/go-clone/internal/module/html"
 	"github.com/devsolux/go-clone/internal/module/parser"
 	"github.com/devsolux/go-clone/internal/module/server"
+	"golang.org/x/net/publicsuffix"
 )
 
-// Clone the given site :)
 func cloneSite(ctx context.Context, args []string) error {
-	jar, err := cookiejar.New(&cookiejar.Options{})
+	if Serve && (ServePort < 0 || ServePort > 65535) {
+		return fmt.Errorf("invalid preview port %d", ServePort)
+	}
+	cookies, err := parseCookies(Cookies)
 	if err != nil {
 		return err
 	}
-	var cs []*http.Cookie
-	if len(Cookies) != 0 {
-		cs = make([]*http.Cookie, 0, len(Cookies))
-		for _, c := range Cookies {
-			ff := strings.Fields(c)
-			for _, f := range ff {
-				k, v, ok := strings.Cut(f, "=")
-				if !ok {
-					return fmt.Errorf("No = in cookie %q", c)
-				}
-				v = strings.TrimSuffix(v, ";")
-				cs = append(cs, &http.Cookie{Name: k, Value: v})
-			}
+	sites := make([]*url.URL, 0, len(args))
+	for _, arg := range args {
+		site, err := parser.ParseSite(arg)
+		if err != nil {
+			return fmt.Errorf("invalid site URL: %w", err)
 		}
-		for _, a := range args {
-			u, err := url.Parse(a)
-			if err != nil {
-				return fmt.Errorf("%q: %w", a, err)
-			}
-			jar.SetCookies(&url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host}, cs)
-		}
+		sites = append(sites, site)
 	}
 
 	var firstProject string
-	for _, u := range args {
-		isValid, isValidDomain := parser.ValidateURL(u), parser.ValidateDomain(u)
-		if !isValid && !isValidDomain {
-			return fmt.Errorf("%q is not valid", u)
+	usedNames := make(map[string]bool)
+	for _, site := range sites {
+		host := strings.ReplaceAll(strings.TrimSuffix(site.Hostname(), "."), ":", "_")
+		if !filepath.IsLocal(host) {
+			host = "_" + host
 		}
-		name := u
-		if isValidDomain {
-			u = parser.CreateURL(name)
-		} else {
-			name = parser.GetDomain(u)
+		name := host
+		for i := 2; usedNames[strings.ToLower(name)]; i++ {
+			name = fmt.Sprintf("%s-%d", host, i)
 		}
-		projectPath, err := file.CreateProject(name)
-		if err != nil {
-		    return fmt.Errorf("%q: %w", projectPath, err)
-		}
-		if firstProject == "" {
-			firstProject = projectPath
-		}
-		if err := crawler.Crawl(ctx, u, projectPath, jar, ProxyString, UserAgent); err != nil {
-			return fmt.Errorf("%q: %w", u, err)
-		}
-		// Restructure html
-		if err := html.LinkRestructure(projectPath); err != nil {
-			return fmt.Errorf("%q: %w", projectPath, err)
-		}
+		usedNames[strings.ToLower(name)] = true
 
+		project, err := download(ctx, site, name, cookies)
+		if err != nil {
+			return fmt.Errorf("clone %s: %w", site.Redacted(), err)
+		}
+		fmt.Println("Saved", filepath.Join(project, "index.html"))
+		if firstProject == "" {
+			firstProject = project
+		}
 	}
 	if Serve {
-		serverURL := fmt.Sprintf("http://localhost:%d", ServePort)
-		cmd := open(serverURL)
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("%v: %w", cmd.Args, err)
-		}
-		return server.Serve(firstProject, ServePort)
-	} else if Open {
-		// automatically open project
-		cmd := open(firstProject + "/index.html")
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("%v: %w", cmd.Args, err)
-		}
+		return server.Serve(ctx, firstProject, ServePort, func(address string) {
+			fmt.Println("Preview at", address)
+			if Open {
+				if err := openBrowser(address); err != nil {
+					log.Print(err)
+				}
+			}
+		})
+	}
+	if Open {
+		return openBrowser(filepath.Join(firstProject, "index.html"))
 	}
 	return nil
 }
 
-// open opens the specified URL or file in the default browser of the user.
-func open(target string) *exec.Cmd {
-	var cmd string
-	var args []string
+func parseCookies(headers []string) ([]*http.Cookie, error) {
+	var cookies []*http.Cookie
+	for _, header := range headers {
+		header = strings.TrimSuffix(strings.TrimSpace(header), ";")
+		// Also accept the space-separated format used by earlier versions.
+		if !strings.ContainsAny(header, ";\"") {
+			fields := strings.Fields(header)
+			for _, field := range fields {
+				if !strings.Contains(field, "=") {
+					return nil, fmt.Errorf("invalid cookie: expected name=value")
+				}
+			}
+			header = strings.Join(fields, "; ")
+		}
+		parsed, err := http.ParseCookie(header)
+		if err != nil {
+			return nil, fmt.Errorf("invalid cookie: %w", err)
+		}
+		cookies = append(cookies, parsed...)
+	}
+	return cookies, nil
+}
 
+func download(ctx context.Context, site *url.URL, name string, cookies []*http.Cookie) (string, error) {
+	project, err := file.CreateProject(name)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = project.Close() }()
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return "", err
+	}
+	jar.SetCookies(&url.URL{Scheme: site.Scheme, Host: site.Host, Path: "/"}, cookies)
+	if err := crawler.Crawl(ctx, site, project, jar, ProxyString, UserAgent); err != nil {
+		return "", err
+	}
+	return project.Name(), nil
+}
+
+func openBrowser(target string) error {
+	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = "cmd"
-		// The empty string after "start" is the window title.
-		args = []string{"/c", "start", ""}
+		if filepath.IsAbs(target) {
+			target = (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(target)}).String()
+		}
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
 	case "darwin":
-		cmd = "open"
-	default: // "linux", "freebsd", "openbsd", "netbsd"
-		cmd = "xdg-open"
+		cmd = exec.Command("open", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
 	}
-	args = append(args, target)
-	return exec.Command(cmd, args...)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("open browser: %w", err)
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			log.Printf("open browser: %v", err)
+		}
+	}()
+	return nil
 }
